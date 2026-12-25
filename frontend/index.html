@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GoldSense: weigh gold in water to check its purity</title>
+    <meta
+      name="description"
+      content="A photo can't tell real gold from plated gold. Two weights can. Follow a bangle into the water and see how GoldSense judges it."
+    />
+    <meta name="theme-color" content="#b9c0bf" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <script>
+      // Cover the page while the 3D scene loads, but never for long and never where it cannot run.
+      (function (c) {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        if (!document.createElement('canvas').getContext('webgl2')) return c.add('flat');
+        c.add('loading');
+        setTimeout(function () {
+          if (!c.contains('live')) c.remove('loading');
+        }, 20000);
+      })(document.documentElement.classList);
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/home.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+dist
+.ssr
+src/data
+tests/cases.json
+package-lock.json
+public/pieces.json
