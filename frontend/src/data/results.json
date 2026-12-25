@@ -1,0 +1,244 @@
+{
+ "price": {
+  "per_gram_22k": 11665,
+  "date": "2026-12-25",
+  "source": "goodreturns.in"
+ },
+ "per_kind": 5000,
+ "outcomes": [
+  {
+   "kind": "Solid 22K",
+   "match": 0.933,
+   "unsure": 0.067,
+   "mismatch": 0.0
+  },
+  {
+   "kind": "Solid 20K",
+   "match": 0.0002,
+   "unsure": 0.0658,
+   "mismatch": 0.934
+  },
+  {
+   "kind": "Solid 18K",
+   "match": 0.0,
+   "unsure": 0.0014,
+   "mismatch": 0.9986
+  },
+  {
+   "kind": "Hollow 22K",
+   "match": 0.0,
+   "unsure": 0.0004,
+   "mismatch": 0.9996
+  },
+  {
+   "kind": "Gold-plated silver",
+   "match": 0.0,
+   "unsure": 0.0,
+   "mismatch": 1.0
+  },
+  {
+   "kind": "Gold-plated brass",
+   "match": 0.0,
+   "unsure": 0.0,
+   "mismatch": 1.0
+  },
+  {
+   "kind": "Tungsten core",
+   "match": 0.9256,
+   "unsure": 0.0744,
+   "mismatch": 0.0
+  }
+ ],
+ "by_weight": {
+  "grams": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   10,
+   12,
+   15,
+   20,
+   25,
+   30,
+   40,
+   50,
+   60,
+   70,
+   80,
+   100
+  ],
+  "lines": [
+   {
+    "step": 0.001,
+    "share": [
+     0.964,
+     0.9995,
+     0.9995,
+     0.9995,
+     1.0,
+     1.0,
+     1.0,
+     0.9995,
+     0.9995,
+     0.9995,
+     1.0,
+     0.9995,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "step": 0.01,
+    "share": [
+     0.008,
+     0.074,
+     0.202,
+     0.327,
+     0.503,
+     0.673,
+     0.7915,
+     0.876,
+     0.9675,
+     0.992,
+     0.9995,
+     1.0,
+     0.9995,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "step": 0.1,
+    "share": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.019,
+     0.0065,
+     0.023,
+     0.014,
+     0.0365,
+     0.0585,
+     0.079,
+     0.128,
+     0.1905,
+     0.322,
+     0.5075,
+     0.6815,
+     0.809,
+     0.883,
+     0.974
+    ]
+   }
+  ]
+ },
+ "lent": {
+  "mean": 0.9629851582852036,
+  "low": 0.9258351719411848,
+  "high": 0.988662816696839
+ },
+ "examples": {
+  "real": {
+   "dry_g": 20.0,
+   "wet_g": 18.88,
+   "verdict": "match",
+   "reason": "The weight fits solid 22K.",
+   "reading": {
+    "volume": 1.1233170749766772,
+    "density": 17.80441199152541,
+    "density_low": 17.582400656988,
+    "density_high": 18.03210165870244,
+    "gold_low": 0.8825950910558319,
+    "gold_high": 0.9450595914709009
+   },
+   "stamp": {
+    "karat": null,
+    "huid": null
+   },
+   "offer": {
+    "gold": 0.8825950910558319,
+    "value": 224791,
+    "loan": 191073
+   }
+  },
+  "brass": {
+   "dry_g": 20.0,
+   "wet_g": 17.65,
+   "verdict": "mismatch",
+   "reason": "Too light for its size to be solid 22K.",
+   "reading": {
+    "volume": 2.3569599341028487,
+    "density": 8.48550699170573,
+    "density_low": 8.434747272607385,
+    "density_high": 8.536881346516855,
+    "gold_low": 0.0,
+    "gold_high": 0.028368051535607817
+   },
+   "stamp": {
+    "karat": null,
+    "huid": null
+   },
+   "offer": null
+  },
+  "hollow": {
+   "dry_g": 20.0,
+   "wet_g": 17.96,
+   "verdict": "mismatch",
+   "reason": "Too light for its size to be solid 22K.",
+   "reading": {
+    "volume": 2.0460418151360877,
+    "density": 9.774971289464945,
+    "density_low": 9.707673624276008,
+    "density_high": 9.843208539532956,
+    "gold_low": 0.0,
+    "gold_high": 0.2594041307062928
+   },
+   "stamp": {
+    "karat": null,
+    "huid": null
+   },
+   "offer": null
+  },
+  "tungsten": {
+   "dry_g": 20.0,
+   "wet_g": 18.88,
+   "verdict": "match",
+   "reason": "The weight fits solid 22K.",
+   "reading": {
+    "volume": 1.1233170749766772,
+    "density": 17.80441199152541,
+    "density_low": 17.582400656988,
+    "density_high": 18.03210165870244,
+    "gold_low": 0.8825950910558319,
+    "gold_high": 0.9450595914709009
+   },
+   "stamp": {
+    "karat": null,
+    "huid": null
+   },
+   "offer": {
+    "gold": 0.8825950910558319,
+    "value": 224791,
+    "loan": 191073
+   }
+  }
+ }
+}
