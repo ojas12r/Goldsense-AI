@@ -97,7 +97,7 @@ function Chapter({ tall, still, children }: { tall: number; still?: string; chil
     <section data-chapter className="chapter" style={{ '--tall': tall } as CSSProperties}>
       <div className="stage">
         {still && (
-          <img src={`./stills/${still}.webp`} alt="" loading="lazy" width="1600" height="1000" />
+          <img src={`./stills/${still}.webp`} alt="" loading="lazy" width="2560" height="1600" />
         )}
         {children}
       </div>

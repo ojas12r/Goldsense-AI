@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { LEVELS, startLevel } from '../src/world/levels.ts';
 import { GRAIN, KIND, VERDICT, across, pile } from '../src/world/piles.ts';
 import { chapterTime, track } from '../src/world/timeline.ts';
 
@@ -70,4 +71,16 @@ test('every grain lands at its own density and on the floor or a grain', () => {
   ).sort((a, b) => a - b);
   const got = Array.from({ length: plain.count }, (_, i) => plain.end[i * 3]).sort((a, b) => a - b);
   want.forEach((x, i) => assert.ok(Math.abs(x - got[i]) <= GRAIN / 2 + 1e-4));
+});
+
+test('the scene is never drawn smaller than the page, and pixels are the last thing to go', () => {
+  LEVELS.forEach((l, i) => {
+    assert.ok(l.ratio >= 1);
+    if (i) assert.ok(l.ratio <= LEVELS[i - 1].ratio && l.samples <= LEVELS[i - 1].samples);
+    if (l.ratio < 1.5) assert.equal(l.samples, 0);
+  });
+  // A laptop at 150% with graphics in its processor gets every pixel of its screen.
+  const card = 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001506) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  assert.ok(LEVELS[startLevel(card, false)].ratio >= 1.5);
+  assert.equal(startLevel('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11)', false), 0);
 });

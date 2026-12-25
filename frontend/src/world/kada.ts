@@ -3,10 +3,10 @@
  * It moves the points of the mesh for the outline and becomes a normal map for the fine detail.
  */
 import {
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   DataTexture,
-  DoubleSide,
   Group,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -173,16 +173,20 @@ function shell(fat: number, across: number, around: number, carved: boolean, shr
 /** What the metal inside looks like: brass spots and dulls, tungsten keeps the marks of the grinder. */
 const WORN: Record<string, string> = {
   gold: '',
-  brass: `float spots = fbm(vec2(atan(vOwn.y, vOwn.x) * 6., vOwn.z * 6. + length(vOwn.xy) * 9.));
-    float fine = noise(vec2(atan(vOwn.y, vOwn.x) * 60., vOwn.z * 60. + length(vOwn.xy) * 50.));
-    diffuseColor.rgb *= mix(vec3(1.), vec3(.34, .42, .30), smoothstep(.36, .70, spots) * .8);
-    diffuseColor.rgb *= .78 + .4 * fine;`,
+  brass: `float turn = atan(vOwn.y, vOwn.x);
+    vec2 skin = vec2(turn, vOwn.z + length(vOwn.xy));
+    float spots = fbm(skin * vec2(6., 8.)) + .10 * (noise(skin * 70.) - .5) + .07 * (noise(skin * 160.) - .5);
+    float marks = noise(vec2(turn * 5., skin.y * 190.)) * .6 + noise(vec2(turn * 17., skin.y * 380.)) * .4;
+    float pits = smoothstep(.84, .97, noise(mat2(.8, .6, -.6, .8) * skin * 88.));
+    diffuseColor.rgb *= .66 + .62 * marks;
+    diffuseColor.rgb *= mix(vec3(1.), vec3(.40, .47, .34), smoothstep(.47, .55, spots) * .75);
+    diffuseColor.rgb *= 1. - .45 * pits;`,
   tungsten: `float marks = noise(vec2(atan(vOwn.y, vOwn.x) * 3., vOwn.z * 210.)) * .6 + noise(vec2(atan(vOwn.y, vOwn.x) * 14., vOwn.z * 420.)) * .4;
     diffuseColor.rgb *= .52 + .72 * marks;`,
 };
 
 export type Inside = 'gold' | 'brass' | 'air' | 'tungsten';
-export type Kada = Group & { peel: IUniform<Vector2> };
+export type Kada = Group & { peel: IUniform<Vector2>; open(yes: boolean): void };
 
 export function goldsmith(above: Texture, below: Texture, time: IUniform<number>, detail: number) {
   const carving = carve();
@@ -218,7 +222,10 @@ export function goldsmith(above: Texture, below: Texture, time: IUniform<number>
         .replace(
           '#include <envmap_physical_pars_fragment>',
           `vec4 roomLight(vec3 d, float mip) {
-             return mix(textureLod(uBelowMap, d, mip), textureLod(envMap, d, mip), smoothstep(-.1, .04, vWorld.y));
+             float air = smoothstep(-.1, .04, vWorld.y);
+             if (air <= 0.) return textureLod(uBelowMap, d, mip);
+             if (air >= 1.) return textureLod(envMap, d, mip);
+             return mix(textureLod(uBelowMap, d, mip), textureLod(envMap, d, mip), air);
            }\n${room}`,
         )
         .replace(
@@ -229,8 +236,8 @@ export function goldsmith(above: Texture, below: Texture, time: IUniform<number>
               ? `float a = atan(vOwn.y, vOwn.x) - uPeel.x;
           a = abs(atan(sin(a), cos(a)));
           float torn = a - uPeel.y + (noise(vec2(vOwn.z * 16., a * 9.)) - .5) * .10 + (noise(vOwn.xy * 60. + vOwn.z * 40.) - .5) * .025;
-          if (uPeel.y > .001 && torn < 0.) discard;
-          edge = uPeel.y > .001 ? 1. - smoothstep(0., .022, torn) : 0.;`
+          if (torn < 0.) discard;
+          edge = 1. - smoothstep(0., .022, torn);`
               : worn
           }`,
         )
@@ -239,8 +246,11 @@ export function goldsmith(above: Texture, below: Texture, time: IUniform<number>
           `#include <emissivemap_fragment>
           float under = smoothstep(.02, -.25, vWorld.y);
           vec3 up = transformNormalByInverseViewMatrix(normal, viewMatrix);
-          float play = caustic(vWorld.xz * .34 + vWorld.y * .07, uTime * .55) * .75 + caustic(vWorld.zx * .21 - .3, uTime * .4) * .5;
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .98, .86) * play * under * smoothstep(-.1, .95, up.y) * .55;
+          float lit = under * smoothstep(-.1, .95, up.y);
+          if (lit > 0.) {
+            float play = caustic(vWorld.xz * .34 + vWorld.y * .07, uTime * .55) * .75 + caustic(vWorld.zx * .21 - .3, uTime * .4) * .5;
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .98, .86) * play * lit * .55;
+          }
           totalEmissiveRadiance += vec3(3.4, 2., .7) * edge;`,
         );
     };
@@ -253,22 +263,24 @@ export function goldsmith(above: Texture, below: Texture, time: IUniform<number>
     const peel = { value: new Vector2(1.2, 0) };
     if (!shells.has(fat))
       shells.set(fat, shell(fat, Math.round(36 * detail), Math.round(104 * detail), true));
-    const skin = metal(
-      {
-        color: '#ffb338',
-        map: carving.map,
-        normalMap: carving.normal,
-        normalScale: new Vector2(1, 1),
-        aoMap: carving.rough,
-        aoMapIntensity: 0.9,
-        roughnessMap: carving.rough,
-        roughness: 0.42,
-        side: DoubleSide,
-      },
-      peel,
-    );
+    const gold = {
+      color: '#ffb338',
+      map: carving.map,
+      normalMap: carving.normal,
+      normalScale: new Vector2(1, 1),
+      aoMap: carving.rough,
+      aoMapIntensity: 0.9,
+      roughnessMap: carving.rough,
+      roughness: 0.42,
+    };
+    // The far side of the skin shows only through a tear. Drawing it behind a whole one is waste.
+    const whole = new Mesh(shells.get(fat)!, metal(gold));
+    const torn = new Mesh(shells.get(fat)!, metal(gold, peel));
+    const lining = new Mesh(shells.get(fat)!, metal({ ...gold, side: BackSide }, peel));
+    lining.renderOrder = 1;
+    const opened: Mesh[] = [torn, lining];
     const group = new Group() as Kada;
-    group.add(new Mesh(shells.get(fat)!, skin));
+    group.add(whole, torn, lining);
     if (inside !== 'air') {
       const look = {
         gold: { color: '#ffb93f', roughness: 0.3 },
@@ -278,11 +290,15 @@ export function goldsmith(above: Texture, below: Texture, time: IUniform<number>
       const core = shell(fat, 8, 48, false, 0.86);
       dispose.push(core);
       const body = new Mesh(core, metal(look, undefined, WORN[inside]));
-      body.name = 'core';
-      body.visible = false;
+      opened.push(body);
       group.add(body);
     }
     group.peel = peel;
+    group.open = (yes) => {
+      whole.visible = !yes;
+      for (const m of opened) m.visible = yes;
+    };
+    group.open(false);
     return group;
   };
   return {

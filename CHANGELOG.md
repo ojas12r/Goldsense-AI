@@ -16,7 +16,8 @@ A rebuild. The hackathon version looked finished, but its answers did not come f
 ### Also in this version
 
 - New landing page: one 3D scene that follows a bangle into the water. The demo runs in the browser.
-- The 3D scene lowers its own quality on slow graphics chips, and prepares everything before the first scroll.
+- The 3D scene lowers its own quality on slow graphics chips, resolution last, and prepares everything before the first scroll.
+- The scene is drawn at the screen's full resolution on laptops too. It was drawn smaller and stretched, which blurred the bangles and the edges of the name.
 - Removed wav2vec2 and PyTorch (about 2 GB). It is a speech model and told us nothing about metal.
 - Removed the dashboard, which kept customer names in the browser's storage.
 - `python start.py` runs both halves on Windows, macOS and Linux.

@@ -11,7 +11,7 @@ import {
   DataTexture,
   Group,
   HalfFloatType,
-  LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -30,9 +30,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { bubbles, far, shafts, snow } from './deep.ts';
-import { NOISE, PLACE } from './glsl.ts';
+import { EDGES, fog, NOISE, PLACE } from './glsl.ts';
 import { grains } from './grains.ts';
 import { goldsmith, type Inside, type Kada } from './kada.ts';
+import { LEVELS, startLevel } from './levels.ts';
 import { rooms } from './light.ts';
 import { across, pile } from './piles.ts';
 import { clamp, step, track, type Keys } from './timeline.ts';
@@ -51,16 +52,6 @@ export type Options = {
 };
 
 export const DEEP = -60; // the floor where the grains land
-/** What to give up, step by step, when frames take too long. */
-const LEVELS = [
-  { ratio: 1.75, samples: 4, mirror: 1024, bloom: 0.5, fine: true },
-  { ratio: 1.25, samples: 2, mirror: 768, bloom: 0.5, fine: true },
-  { ratio: 1, samples: 2, mirror: 512, bloom: 0.35, fine: true },
-  { ratio: 0.85, samples: 0, mirror: 384, bloom: 0.25, fine: false },
-];
-/** Graphics built into a processor start two steps down, so they never begin with a stutter. */
-const SMALL =
-  /intel|iris|uhd|radeon(\(tm\))? graphics|vega \d|mali|adreno|powervr|swiftshader|llvmpipe/i;
 const GAP = 7.4; // between the four bangles
 const LEVEL = -3.1; // how deep they hang
 const NAMES = ['real', 'brass', 'hollow', 'tungsten'] as const;
@@ -106,6 +97,7 @@ export class World {
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
   private shared: Shared = { uTime: { value: 0 }, uAbove: { value: 1 }, uDepth: { value: 0 } };
+  private fog = fog();
   private water: ReturnType<typeof surface>;
   private roof: Mesh;
   private light: Group;
@@ -130,6 +122,7 @@ export class World {
   private before = 0;
   private sum = 0;
   private frames = 0;
+  private slow = 0;
   private ratio: number;
   private drawn = 0;
   private narrow = false;
@@ -153,18 +146,16 @@ export class World {
     const gl = r.getContext();
     const card = gl.getExtension('WEBGL_debug_renderer_info');
     const name = card ? String(gl.getParameter(card.UNMASKED_RENDERER_WEBGL)) : '';
-    this.level = touch || SMALL.test(name) ? 2 : 0;
+    this.level = startLevel(name, touch);
     this.ratio = Math.min(devicePixelRatio, LEVELS[this.level].ratio);
     r.toneMapping = ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
     this.room = rooms(r);
     o.onLoad?.(0.2);
 
-    const target = new WebGLRenderTarget(1, 1, {
-      type: HalfFloatType,
-      samples: LEVELS[this.level].samples,
-    });
-    this.composer = new EffectComposer(r, target);
+    this.composer = new EffectComposer(r, new WebGLRenderTarget(1, 1, { type: HalfFloatType }));
+    // Only the scene has edges to smooth. The passes after it fill the window.
+    this.composer.renderTarget2.samples = LEVELS[this.level].samples;
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new Vector2(1, 1), 0.42, 0.6, 1.0);
     this.composer.addPass(this.bloom);
@@ -173,20 +164,25 @@ export class World {
       uniforms: {
         tDiffuse: { value: null },
         uTime: this.shared.uTime,
-        uSplit: { value: 0.6 },
         uAspect: { value: 1 },
         uWet: { value: 0 },
+        uPixel: { value: new Vector2() },
+        uSmooth: { value: true },
       },
       vertexShader:
         'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uSplit, uAspect, uWet; varying vec2 vUv; ${NOISE}
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uAspect, uWet; uniform vec2 uPixel; uniform bool uSmooth; varying vec2 vUv; ${NOISE}${EDGES}
         void main() {
           vec2 q = vUv - .5;
-          vec2 wob = vec2(noise(vUv * vec2(5. * uAspect, 4.) + uTime * 1.3), noise(vUv * vec2(4. * uAspect, 6.) - uTime * 1.1)) - .5;
-          vec2 at = vUv + wob * .055 * uWet;
           float r = dot(q * vec2(uAspect, 1.), q * vec2(uAspect, 1.));
-          vec2 split = q * r * .0075 * uSplit + wob * .012 * uWet;
-          vec3 c = vec3(texture2D(tDiffuse, at + split).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - split).b);
+          vec3 c;
+          if (uWet > .002) {
+            // The eye is crossing the surface, so the picture swims and its colours part.
+            vec2 wob = vec2(noise(vUv * vec2(5. * uAspect, 4.) + uTime * 1.3), noise(vUv * vec2(4. * uAspect, 6.) - uTime * 1.1)) - .5;
+            vec2 at = vUv + wob * .055 * uWet;
+            vec2 split = wob * .012 * uWet;
+            c = vec3(texture2D(tDiffuse, at + split).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - split).b);
+          } else c = uSmooth ? smoothed(vUv, uPixel) : texture2D(tDiffuse, vUv).rgb;
           c *= 1. - smoothstep(.12, 1.1, r) * .42;
           float g = hash(gl_FragCoord.xy + fract(uTime) * 61.) - .5;
           c += g * .030;
@@ -195,7 +191,7 @@ export class World {
     });
     this.composer.addPass(this.lens);
 
-    this.scene.add(far(this.shared));
+    this.scene.add(far(this.shared, this.fog));
     this.water = surface(this.shared, LEVELS[this.level].mirror);
     this.roof = ceiling(this.shared);
     this.light = shafts(this.shared);
@@ -291,8 +287,8 @@ export class World {
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     t.anisotropy = 8;
-    t.minFilter = LinearFilter;
-    t.generateMipmaps = false;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
     const wide = 10.4;
     const plane = new PlaneGeometry(wide, wide / 4);
     plane.translate(0, wide / 4 / 2 - (224 / 1024) * (wide / 4), 0);
@@ -300,13 +296,22 @@ export class World {
       plane,
       new ShaderMaterial({
         transparent: true,
-        uniforms: { map: { value: t }, uFade: { value: 1 }, ...this.shared },
+        uniforms: {
+          map: { value: t },
+          uFade: { value: 1 },
+          uFog: { value: this.fog },
+          ...this.shared,
+        },
         vertexShader:
           'varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vWorld = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.); }',
-        fragmentShader: `uniform sampler2D map; uniform float uFade; varying vec2 vUv; varying vec3 vWorld; uniform float uTime; ${NOISE}${PLACE}
+        fragmentShader: `uniform sampler2D map, uFog; uniform float uFade; varying vec2 vUv; varying vec3 vWorld; uniform float uTime; ${PLACE}
           void main() {
-            float a = texture2D(map, vUv).a * uFade;
-            float mist = fbm(vec2(vWorld.x * .5 + uTime * .03, vWorld.y * .9));
+            // Four sharp looks inside the pixel instead of one soft one: clean outlines, no steps.
+            vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+            float a = texture2D(map, vUv + dx * .125 + dy * .375, -1.).a + texture2D(map, vUv - dx * .125 - dy * .375, -1.).a
+                    + texture2D(map, vUv + dx * .375 - dy * .125, -1.).a + texture2D(map, vUv - dx * .375 + dy * .125, -1.).a;
+            a *= .25 * uFade;
+            float mist = texture2D(uFog, vec2(vWorld.x * .5 + uTime * .03, vWorld.y * .9) / 8.).r;
             float low = smoothstep(.75, -.05, vWorld.y) * .5;
             vec3 ray = normalize(vWorld - cameraPosition);
             vec3 c = mix(vec3(.018, .030, .032), placeColor(ray), clamp(.03 + low * mist * 1.5, 0., 1.));
@@ -369,6 +374,8 @@ export class World {
     this.camera.fov = this.narrow ? 46 : 32;
     this.camera.updateProjectionMatrix();
     this.lens.uniforms.uAspect.value = this.camera.aspect;
+    this.lens.uniforms.uPixel.value.set(1 / this.o.canvas.width, 1 / this.o.canvas.height);
+    this.lens.uniforms.uSmooth.value = LEVELS[this.level].samples === 0;
     const scale = (this.height * this.ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     for (const p of [this.specks, this.air])
       (p.material as ShaderMaterial).uniforms.uScale.value = scale;
@@ -417,7 +424,10 @@ export class World {
     this.frame = this.still ? 0 : requestAnimationFrame(this.tick);
   };
 
-  /** Step down when frames are slow. Step back if that did not help: then the limit is elsewhere. */
+  /**
+   * Step down when frames stay slow: one bad second is often something else on the computer. Step
+   * back if that did not help: then the limit is elsewhere.
+   */
   private adapt(dt: number) {
     if (this.settled || dt >= 0.1) return;
     this.sum += dt;
@@ -427,20 +437,21 @@ export class World {
     if (this.before && mean > this.before * 0.92) {
       this.settled = true;
       this.setLevel(this.level - 1);
-    } else if (mean > 1 / 48 && this.level < LEVELS.length - 1) {
+    } else if (mean > 1 / 40 && this.level < LEVELS.length - 1) {
+      this.before = 0;
+      if (++this.slow < 2) return;
+      this.slow = 0;
       this.before = mean;
       this.setLevel(this.level + 1);
-    } else this.before = 0;
+    } else this.before = this.slow = 0;
   }
 
   private setLevel(level: number) {
     this.level = level;
     const l = LEVELS[level];
     this.ratio = Math.min(devicePixelRatio, l.ratio);
-    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      t.samples = l.samples;
-      t.dispose();
-    }
+    this.composer.renderTarget2.samples = l.samples;
+    this.composer.renderTarget2.dispose();
     this.water.mirror.getRenderTarget().setSize(l.mirror, l.mirror);
     this.grain.geometry = l.fine ? this.fine : this.plain;
     this.drawn = 0;
@@ -475,7 +486,7 @@ export class World {
     this.grain.visible = t > 3.95;
     this.lens.uniforms.uWet.value =
       Math.exp(-(((camera.position.y + 0.06) / 0.17) ** 2)) * (t < 2.5 ? 1 : 0);
-    this.bloom.strength = over ? 0.1 : 0.26;
+    this.bloom.strength = over ? 0.1 : 0.17;
     this.renderer.toneMappingExposure = over
       ? 1.0
       : track(t, [
@@ -512,7 +523,7 @@ export class World {
         kada.rotation.set(-0.16, 0.86, 0.4);
         kada.peel.value.y = 0;
         line.visible = false;
-        kada.getObjectByName('core')!.visible = false;
+        kada.open(false);
         return;
       }
       if (i === 0) hang.position.set(0, hang.position.y, 0);
@@ -533,8 +544,7 @@ export class World {
       );
       // The opening stays put while the bangle turns, so it always faces us.
       kada.peel.value.set(Math.PI * 1.1 - kada.rotation.z, open * 1.02);
-      const core = kada.getObjectByName('core');
-      if (core) core.visible = open > 0.001;
+      kada.open(open > 0.001);
       line.visible = true;
     });
     const hero = this.rings[0].hang.position.y;
@@ -653,6 +663,7 @@ export class World {
       m.geometry?.dispose();
       for (const x of [m.material].flat()) x?.dispose?.();
     });
+    this.fog.dispose();
     this.fine.dispose();
     this.plain.dispose();
     this.water.mirror.dispose();

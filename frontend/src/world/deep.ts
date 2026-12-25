@@ -10,34 +10,37 @@ import {
   Points,
   ShaderMaterial,
   SphereGeometry,
+  type Texture,
 } from 'three';
 import { NOISE, PLACE } from './glsl.ts';
 import type { Shared } from './water.ts';
 
-/** Everything far away: fog above, the dark below. It moves with the camera. */
-export function far(shared: Shared) {
+/** Everything far away: fog above, the dark below. Drawn last, so covered pixels cost nothing. */
+export function far(shared: Shared, fog: Texture) {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    depthTest: false,
-    uniforms: { ...shared },
-    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); }`,
-    fragmentShader: `varying vec3 vDir; uniform float uTime; ${NOISE}${PLACE}
+    uniforms: { ...shared, uFog: { value: fog } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww; }`,
+    fragmentShader: `varying vec3 vDir; uniform float uTime; uniform sampler2D uFog; ${PLACE}
       void main() {
         vec3 d = normalize(vDir);
         vec3 c = placeColor(d);
-        float mist = fbm(vec2(atan(d.x, -d.z) * 2.4 + uTime * .008, d.y * 7. - uTime * .004));
+        float mist = texture2D(uFog, vec2(atan(d.x, -d.z) * 2.4 + uTime * .008, d.y * 7. - uTime * .004) / 8.).r;
         c *= 1. + (mist - .5) * mix(.35, .20, uAbove);
         gl_FragColor = vec4(c, 1.);
       }`,
   });
   const mesh = new Mesh(new SphereGeometry(50, 48, 24), material);
-  mesh.renderOrder = -10;
+  mesh.renderOrder = 10;
   mesh.frustumCulled = false;
   return mesh;
 }
 
-/** Shafts of light under the surface: open cones whose sides are streaked by moving noise. */
+/**
+ * Shafts of light under the surface: open cones whose sides are streaked by moving noise. The streaks
+ * run straight down, so they are worked out at the rim and not for every pixel.
+ */
 export function shafts(shared: Shared) {
   const group = new Group();
   const layers = [
@@ -45,7 +48,7 @@ export function shafts(shared: Shared) {
     [2.2, 8.5, 18, 11, 0.24],
   ];
   layers.forEach(([top, bottom, tall, streaks, strength], i) => {
-    const g = new CylinderGeometry(top, bottom, tall, 96, 1, true);
+    const g = new CylinderGeometry(top, bottom, tall, 640, 1, true);
     g.translate(0, -tall / 2, 0);
     const m = new ShaderMaterial({
       transparent: true,
@@ -53,17 +56,17 @@ export function shafts(shared: Shared) {
       side: DoubleSide,
       blending: AdditiveBlending,
       uniforms: { ...shared },
-      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-        void main() { vUv = uv; vec4 p = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }`,
-      fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform float uTime; ${NOISE}
+      vertexShader: `varying float vS; varying float vY; varying vec3 vN; varying vec3 vV; uniform float uTime; ${NOISE}
         void main() {
-          float a = vUv.x * ${(streaks * 4).toFixed(1)};
-          float w = fract(vUv.x);
+          float a = uv.x * ${(streaks * 4).toFixed(1)};
           float s = noise(vec2(a + uTime * .11, uTime * .07 + ${i}.)) * noise(vec2(a * 2.7 - uTime * .09, 4. + uTime * .05));
-          s = pow(s, 1.7) * smoothstep(0., .03, w) * smoothstep(1., .97, w);
+          vS = pow(s, 1.7) * smoothstep(0., .03, uv.x) * smoothstep(1., .97, uv.x);
+          vY = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }`,
+      fragmentShader: `varying float vS; varying float vY; varying vec3 vN; varying vec3 vV;
+        void main() {
           float side = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
-          float fall = pow(vUv.y, 1.4) * smoothstep(1., .72, vUv.y);
-          gl_FragColor = vec4(vec3(.42, .82, .74) * s * side * fall * ${strength.toFixed(2)} * 1.5, 1.);
+          float fall = pow(max(vY, 0.), 1.4) * smoothstep(1., .72, vY);
+          gl_FragColor = vec4(vec3(.42, .82, .74) * vS * side * fall * ${strength.toFixed(2)} * 1.5, 1.);
         }`,
     });
     const cone = new Mesh(g, m);
