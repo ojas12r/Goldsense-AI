@@ -85,22 +85,22 @@ export function snow(shared: Shared, count: number) {
     depthWrite: false,
     blending: AdditiveBlending,
     uniforms: { ...shared, uScale: { value: 1 } },
-    vertexShader: `attribute vec4 seed; uniform float uTime; uniform float uScale; varying float vA; varying float vSoft;
+    vertexShader: `attribute vec4 seed; uniform float uTime; uniform float uScale; varying float vA;
       void main() {
         const vec3 box = vec3(16., 12., 16.);
         vec3 p = seed.xyz * box + vec3(sin(uTime * .13 + seed.w * 40.) * .4, -uTime * .05 * (.4 + seed.w), cos(uTime * .1 + seed.w * 70.) * .4);
         p = mod(p - cameraPosition + box * .5, box) - box * .5 + cameraPosition;
         vec4 v = viewMatrix * vec4(p, 1.);
         float d = -v.z;
-        vSoft = smoothstep(2.2, .5, d);
-        gl_PointSize = uScale * (.010 + .022 * seed.w * seed.w + .034 * vSoft) / max(d, .2);
-        vA = smoothstep(.25, .8, d) * smoothstep(9., 3., d) * mix(.55, .10, vSoft) * smoothstep(.02, -.3, p.y);
+        float close = smoothstep(2.2, .5, d);
+        gl_PointSize = uScale * (.010 + .022 * seed.w * seed.w + .034 * close) / max(d, .2);
+        vA = smoothstep(.8, 1.7, d) * smoothstep(9., 3., d) * mix(.55, .10, close) * smoothstep(.02, -.3, p.y);
         gl_Position = projectionMatrix * v;
       }`,
-    fragmentShader: `varying float vA; varying float vSoft;
+    fragmentShader: `varying float vA;
       void main() {
         float r = length(gl_PointCoord - .5) * 2.;
-        float a = mix(exp(-r * r * 4.), smoothstep(1., .75, r), vSoft);
+        float a = exp(-r * r * 4.) * smoothstep(1., .7, r);
         gl_FragColor = vec4(vec3(.55, .82, .76) * a * vA, 1.);
       }`,
   });

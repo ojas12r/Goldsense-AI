@@ -4,6 +4,8 @@ Weigh a piece of gold in air, then in water. GoldSense turns the two weights int
 
 ![A carved gold bangle hangs over black water in fog, in front of the name GoldSense](docs/screenshot.jpg)
 
+**Live: [goldsense-ai-one.vercel.app](https://goldsense-ai-one.vercel.app)**. This is the website and the browser demo. Reading stamps from photos and tap recordings needs the Python server, which you run yourself.
+
 Scrolling the front page is the test itself. You follow a bangle into the water while the scale reading drops, then see four bangles open up: solid gold, brass, air and tungsten. At the bottom, 35,000 grains sort themselves by density, one for each simulated piece. The demo checks your own numbers in the browser, with no server.
 
 **Stack:** Python, FastAPI, React, TypeScript, Three.js, Docker.

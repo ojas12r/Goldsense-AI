@@ -21,17 +21,25 @@ export function grains(shared: Shared, piles: Piles, room: Texture, detail: numb
     if (verdict[i] === VERDICT.match) look[i] = kind[i] === KIND.solid ? 2 : 3;
     else look[i] = verdict[i] === VERDICT.unsure ? 1 : 0;
   }
-  const ball = new IcosahedronGeometry(1, detail);
-  ball.deleteAttribute('uv');
-  ball.deleteAttribute('normal');
-  const drop = mergeVertices(ball);
-  const g = new InstancedBufferGeometry();
-  g.index = drop.index;
-  g.setAttribute('position', drop.getAttribute('position'));
-  g.setAttribute('end', new InstancedBufferAttribute(end, 3));
-  g.setAttribute('seed', new InstancedBufferAttribute(seed, 4));
-  g.setAttribute('look', new InstancedBufferAttribute(look, 1));
-  g.instanceCount = count;
+  const places = {
+    end: new InstancedBufferAttribute(end, 3),
+    seed: new InstancedBufferAttribute(seed, 4),
+    look: new InstancedBufferAttribute(look, 1),
+  };
+  const shape = (faces: number) => {
+    const ball = new IcosahedronGeometry(1, faces);
+    ball.deleteAttribute('uv');
+    ball.deleteAttribute('normal');
+    const drop = mergeVertices(ball);
+    const g = new InstancedBufferGeometry();
+    g.index = drop.index;
+    g.setAttribute('position', drop.getAttribute('position'));
+    for (const [name, attribute] of Object.entries(places)) g.setAttribute(name, attribute);
+    g.instanceCount = count;
+    return g;
+  };
+  const fine = shape(detail);
+  const plain = shape(0);
   const material = new ShaderMaterial({
     uniforms: {
       ...shared,
@@ -94,7 +102,7 @@ export function grains(shared: Shared, piles: Piles, room: Texture, detail: numb
         gl_FragColor = vec4(c, 1.);
       }`,
   });
-  const mesh = new Mesh(g, material);
+  const mesh = new Mesh<InstancedBufferGeometry, ShaderMaterial>(fine, material);
   mesh.frustumCulled = false;
-  return mesh;
+  return { mesh, fine, plain };
 }

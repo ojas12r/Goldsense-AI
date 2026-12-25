@@ -5,6 +5,7 @@
  */
 import {
   ACESFilmicToneMapping,
+  type InstancedBufferGeometry,
   CanvasTexture,
   CylinderGeometry,
   DataTexture,
@@ -39,7 +40,7 @@ import { ceiling, surface, type Shared } from './water.ts';
 
 type V3 = readonly [number, number, number];
 export type Bulks = Record<'real' | 'brass' | 'hollow' | 'tungsten', number>;
-export type Report = { time: number; under: number };
+export type Report = { time: number; under: number; lite: boolean };
 export type Options = {
   canvas: HTMLCanvasElement;
   bulk: Bulks;
@@ -50,6 +51,16 @@ export type Options = {
 };
 
 export const DEEP = -60; // the floor where the grains land
+/** What to give up, step by step, when frames take too long. */
+const LEVELS = [
+  { ratio: 1.75, samples: 4, mirror: 1024, bloom: 0.5, fine: true },
+  { ratio: 1.25, samples: 2, mirror: 768, bloom: 0.5, fine: true },
+  { ratio: 1, samples: 2, mirror: 512, bloom: 0.35, fine: true },
+  { ratio: 0.85, samples: 0, mirror: 384, bloom: 0.25, fine: false },
+];
+/** Graphics built into a processor start two steps down, so they never begin with a stutter. */
+const SMALL =
+  /intel|iris|uhd|radeon(\(tm\))? graphics|vega \d|mali|adreno|powervr|swiftshader|llvmpipe/i;
 const GAP = 7.4; // between the four bangles
 const LEVEL = -3.1; // how deep they hang
 const NAMES = ['real', 'brass', 'hollow', 'tungsten'] as const;
@@ -100,7 +111,9 @@ export class World {
   private light: Group;
   private specks: ReturnType<typeof snow>;
   private air: ReturnType<typeof bubbles>;
-  private grain: ReturnType<typeof grains>;
+  private grain: ReturnType<typeof grains>['mesh'];
+  private fine: InstancedBufferGeometry;
+  private plain: InstancedBufferGeometry;
   private smith: ReturnType<typeof goldsmith>;
   private room: ReturnType<typeof rooms>;
   private rings: { hang: Group; kada: Kada; line: Mesh }[] = [];
@@ -112,7 +125,11 @@ export class World {
   private lean = new Vector2();
   private frame = 0;
   private last = 0;
-  private slow = 0;
+  private level = 0;
+  private settled = false;
+  private before = 0;
+  private sum = 0;
+  private frames = 0;
   private ratio: number;
   private drawn = 0;
   private narrow = false;
@@ -127,19 +144,26 @@ export class World {
     private still: boolean,
   ) {
     const touch = matchMedia('(pointer: coarse)').matches;
-    this.ratio = Math.min(devicePixelRatio, touch ? 1.5 : 1.75);
     const r = new WebGLRenderer({
       canvas: o.canvas,
       antialias: false,
       powerPreference: 'high-performance',
     });
     this.renderer = r;
+    const gl = r.getContext();
+    const card = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = card ? String(gl.getParameter(card.UNMASKED_RENDERER_WEBGL)) : '';
+    this.level = touch || SMALL.test(name) ? 2 : 0;
+    this.ratio = Math.min(devicePixelRatio, LEVELS[this.level].ratio);
     r.toneMapping = ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
     this.room = rooms(r);
     o.onLoad?.(0.2);
 
-    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: touch ? 2 : 4 });
+    const target = new WebGLRenderTarget(1, 1, {
+      type: HalfFloatType,
+      samples: LEVELS[this.level].samples,
+    });
     this.composer = new EffectComposer(r, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new Vector2(1, 1), 0.42, 0.6, 1.0);
@@ -172,7 +196,7 @@ export class World {
     this.composer.addPass(this.lens);
 
     this.scene.add(far(this.shared));
-    this.water = surface(this.shared, touch ? 512 : 1024);
+    this.water = surface(this.shared, LEVELS[this.level].mirror);
     this.roof = ceiling(this.shared);
     this.light = shafts(this.shared);
     this.specks = snow(this.shared, touch ? 500 : 1100);
@@ -203,12 +227,16 @@ export class World {
     this.word = this.writeName();
     this.scene.add(this.word);
 
-    this.grain = grains(
+    const made = grains(
       this.shared,
       pile(o.pieces, touch ? 2 : 1),
       this.room.below.texture,
       touch ? 0 : 1,
     );
+    this.grain = made.mesh;
+    this.fine = made.fine;
+    this.plain = made.plain;
+    if (!LEVELS[this.level].fine) this.grain.geometry = this.plain;
     this.grain.position.y = DEEP;
     this.scene.add(this.grain, this.floor());
     o.onLoad?.(0.8);
@@ -219,7 +247,10 @@ export class World {
     document.addEventListener('visibilitychange', this.wake);
   }
 
-  /** Compile every shader before the first frame, so the first scroll does not stutter. */
+  /**
+   * Prepare everything behind the loading screen. Shaders depend on what they draw into, so they are
+   * compiled for the composer's own target. Then each chapter is drawn once, which uploads its meshes.
+   */
   async ready() {
     const hidden: { visible: boolean }[] = [];
     this.scene.traverse((o) => {
@@ -228,8 +259,16 @@ export class World {
         hidden.push(o);
       }
     });
+    this.renderer.setRenderTarget(this.composer.renderTarget1);
     await this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
     hidden.forEach((o) => (o.visible = false));
+    this.o.onLoad?.(0.9);
+    for (const t of [1.6, 2.5, 3.3, 3.9, 4.1, 4.6, 5.9, 0]) {
+      this.time = t;
+      this.draw();
+      await new Promise((next) => setTimeout(next));
+    }
     this.o.onLoad?.(1);
     this.wake();
   }
@@ -324,6 +363,8 @@ export class World {
     this.renderer.setSize(this.width, this.height, false);
     this.composer.setPixelRatio(this.ratio);
     this.composer.setSize(this.width, this.height);
+    const glow = LEVELS[this.level].bloom * this.ratio;
+    this.bloom.setSize(this.width * glow, this.height * glow);
     this.camera.aspect = this.width / this.height;
     this.camera.fov = this.narrow ? 46 : 32;
     this.camera.updateProjectionMatrix();
@@ -331,7 +372,10 @@ export class World {
     const scale = (this.height * this.ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     for (const p of [this.specks, this.air])
       (p.material as ShaderMaterial).uniforms.uScale.value = scale;
-    this.word.scale.setScalar(this.narrow ? 0.46 : 1);
+    // The name is 10.4 wide and stands 3.4 behind the bangle. Keep it inside the window.
+    const away = 3.4 + (this.narrow ? EYE[0][1][2] * 1.12 + 0.5 : EYE[0][1][2]);
+    const across = 2 * away * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect;
+    this.word.scale.setScalar(Math.min(1, (across * 0.95) / 10.4));
     this.wake();
   };
 
@@ -373,14 +417,34 @@ export class World {
     this.frame = this.still ? 0 : requestAnimationFrame(this.tick);
   };
 
-  /** Fewer pixels when frames take too long. */
+  /** Step down when frames are slow. Step back if that did not help: then the limit is elsewhere. */
   private adapt(dt: number) {
-    this.slow = dt > 1 / 38 ? this.slow + 1 : Math.max(0, this.slow - 2);
-    if (this.slow > 50 && this.ratio > 0.8) {
-      this.ratio = Math.max(0.75, this.ratio * 0.8);
-      this.slow = 0;
-      this.resize();
+    if (this.settled || dt >= 0.1) return;
+    this.sum += dt;
+    if (++this.frames < 45) return;
+    const mean = this.sum / this.frames;
+    this.sum = this.frames = 0;
+    if (this.before && mean > this.before * 0.92) {
+      this.settled = true;
+      this.setLevel(this.level - 1);
+    } else if (mean > 1 / 48 && this.level < LEVELS.length - 1) {
+      this.before = mean;
+      this.setLevel(this.level + 1);
+    } else this.before = 0;
+  }
+
+  private setLevel(level: number) {
+    this.level = level;
+    const l = LEVELS[level];
+    this.ratio = Math.min(devicePixelRatio, l.ratio);
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      t.samples = l.samples;
+      t.dispose();
     }
+    this.water.mirror.getRenderTarget().setSize(l.mirror, l.mirror);
+    this.grain.geometry = l.fine ? this.fine : this.plain;
+    this.drawn = 0;
+    this.resize();
   }
 
   /** For stills: an exact time, an exact clock, one frame. */
@@ -423,7 +487,11 @@ export class World {
     this.composer.render();
     this.pin();
     const y = this.rings[0].hang.position.y;
-    this.o.onFrame({ time: t, under: y >= 1.1 ? 0 : y <= -1.1 ? 1 : Math.acos(y / 1.1) / Math.PI });
+    this.o.onFrame({
+      time: t,
+      lite: this.level > 1,
+      under: y >= 1.1 ? 0 : y <= -1.1 ? 1 : Math.acos(y / 1.1) / Math.PI,
+    });
   }
 
   private place(t: number) {
@@ -585,6 +653,8 @@ export class World {
       m.geometry?.dispose();
       for (const x of [m.material].flat()) x?.dispose?.();
     });
+    this.fine.dispose();
+    this.plain.dispose();
     this.water.mirror.dispose();
     this.smith.dispose();
     this.room.above.dispose();

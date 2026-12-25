@@ -192,6 +192,10 @@ html:not(.live) .stage > .beat:first-child {
   opacity: var(--k);
   filter: blur(calc((1 - var(--k)) * 0.16em));
 }
+/* Blurring text every frame is slow on small graphics chips */
+.lite .words i {
+  filter: none;
+}
 .live .late {
   opacity: clamp(0, calc(var(--in, 0) * 2.4 - 1.4), 1);
 }

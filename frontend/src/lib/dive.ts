@@ -45,7 +45,8 @@ export async function dive(root: HTMLElement, onReady: () => void): Promise<() =
         for (const b of beats) if (b.shown) yield* b.tags;
       },
       onLoad: (part) => (load.textContent = (real.dry_g * part).toFixed(2)),
-      onFrame({ time, under }) {
+      onFrame({ time, under, lite }) {
+        page.classList.toggle('lite', lite);
         for (const b of beats) {
           const k = clamp((time - b.from) / (b.to - b.from));
           const now = time > b.from && time < b.to;
